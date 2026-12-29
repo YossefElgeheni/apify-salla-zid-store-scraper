@@ -8,7 +8,9 @@
     "templateId": "js-empty"
   },
   "input": "./input_schema.json",
-  "output": "./dataset_schema.json",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  },
   "dockerfile": "../Dockerfile",
   "readme": "../README.md"
 }
