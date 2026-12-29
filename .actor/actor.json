@@ -1,0 +1,14 @@
+{
+  "actorSpecification": 1,
+  "name": "salla-zid-store-scraper",
+  "title": "Salla & Zid Store Product & Price Extractor (MENA E-Commerce)",
+  "description": "Lightweight HTTP-only extractor for Salla (سلة), Zid (زد), and Shopify MENA storefronts. Extracts structured product titles, prices, sale prices, currency, SKU, stock status, categories, and image URLs via JSON-LD, OpenGraph, and sitemap discovery. Pay-Per-Event ready for AI agents (MCP) and competitor price monitoring.",
+  "version": "1.0",
+  "meta": {
+    "templateId": "js-empty"
+  },
+  "input": "./input_schema.json",
+  "output": "./dataset_schema.json",
+  "dockerfile": "../Dockerfile",
+  "readme": "../README.md"
+}

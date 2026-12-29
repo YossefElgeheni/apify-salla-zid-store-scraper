@@ -1,0 +1,44 @@
+{
+  "title": "Salla & Zid Store Scraper Input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "storeUrls": {
+      "title": "Store URLs",
+      "type": "array",
+      "description": "One or more public Salla (سلة), Zid (زد), or Shopify storefront URLs to extract products from (e.g. https://example-store.com).",
+      "editor": "stringList",
+      "prefill": ["https://example.com"]
+    },
+    "maxProducts": {
+      "title": "Max Products per Store",
+      "type": "integer",
+      "description": "Maximum number of products to extract per store URL.",
+      "default": 100,
+      "minimum": 1,
+      "maximum": 5000
+    },
+    "includeOutOfStock": {
+      "title": "Include Out-of-Stock Products",
+      "type": "boolean",
+      "description": "Keep products marked as out of stock in the output dataset.",
+      "default": true
+    },
+    "defaultCurrency": {
+      "title": "Fallback Currency",
+      "type": "string",
+      "description": "Fallback ISO currency code if the storefront page omits currency metadata.",
+      "default": "SAR",
+      "editor": "textfield"
+    },
+    "requestDelayMs": {
+      "title": "Request Delay (ms)",
+      "type": "integer",
+      "description": "Polite delay between HTTP requests in milliseconds.",
+      "default": 400,
+      "minimum": 0,
+      "maximum": 5000
+    }
+  },
+  "required": ["storeUrls"]
+}
