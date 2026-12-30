@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.YossefElgeheni/salla-zid-store-scraper",
+  "title": "Salla & Zid Store Scraper Pro (MENA E-Commerce & MCP)",
+  "description": "Live product pricing, discount tracking, variants, MENA BNPL gateways (Tabby, Tamara, Mada, Apple Pay, Paymob, Fawry), and ad pixels for Salla, Zid, and Shopify storefronts.",
+  "version": "2.0.0",
+  "websiteUrl": "https://apify.com/elgeheni/apify-salla-zid-store-scraper",
+  "repository": {
+    "url": "https://github.com/YossefElgeheni/apify-salla-zid-store-scraper",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://elgeheni--salla-zid-store-scraper.apify.actor/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer <YOUR_APIFY_TOKEN>",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
