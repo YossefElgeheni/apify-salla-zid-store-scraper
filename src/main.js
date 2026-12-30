@@ -73,12 +73,16 @@ async function discoverProductUrls(storeUrl, maxProducts, getProxyUrl, httpClien
 await Actor.init();
 
 try {
-    const metaOrigin = Actor.config.get('metaOrigin');
+    const metaOrigin = Actor.configuration?.metaOrigin ?? process.env.APIFY_META_ORIGIN;
 
     // === MODE 1: Multi-Tenant Server Actor + Streamable HTTP /mcp ===
     if (metaOrigin === 'STANDBY') {
-        const port = Actor.config.get('containerPort') || Number(process.env.ACTOR_WEB_SERVER_PORT) || 4321;
-        const httpClient = new ImpitHttpClient({ browser: 'chrome' });
+        const port =
+            Actor.configuration?.standbyPort ||
+            Actor.configuration?.containerPort ||
+            Number(process.env.ACTOR_WEB_SERVER_PORT || process.env.APIFY_CONTAINER_PORT) ||
+            4321;
+        const httpClient = new ImpitHttpClient();
         let proxyConfig = null;
         try {
             proxyConfig = await Actor.createProxyConfiguration({
@@ -103,8 +107,13 @@ try {
     } else {
         // === MODE 2: Batch Mode (Crawlee v4 + ImpitHttpClient) ===
         const startedAt = new Date().toISOString();
-        const runId = Actor.getEnv().actorRunId || crypto.randomUUID();
-        const input = (await Actor.getInput()) ?? {};
+        const runId = Actor.configuration?.actorRunId || process.env.ACTOR_RUN_ID || process.env.APIFY_ACTOR_RUN_ID || crypto.randomUUID();
+        let input = {};
+        try {
+            input = (await Actor.getInput()) ?? {};
+        } catch {
+            input = {};
+        }
         const {
             storeUrls = [],
             inputDatasetId = '',
@@ -179,8 +188,8 @@ try {
             });
             log.warning('No valid URLs provided. Saved fail-closed diagnostic record and RUN_SUMMARY.');
         } else {
-            const isAtHome = process.env.APIFY_IS_AT_HOME === '1';
-            const isPaying = process.env.APIFY_USER_IS_PAYING === 'true';
+            const isAtHome = Boolean(Actor.configuration?.isAtHome ?? Actor.isAtHome?.());
+            const isPaying = Boolean(Actor.configuration?.userIsPaying ?? (process.env.APIFY_USER_IS_PAYING === 'true'));
             const effectiveLimit = isAtHome && !isPaying ? FREE_TIER_CAP : Number.MAX_SAFE_INTEGER;
 
             let proxyConfig = null;
@@ -195,7 +204,7 @@ try {
                 }
             }
 
-            const httpClient = new ImpitHttpClient({ browser: 'chrome' });
+            const httpClient = new ImpitHttpClient();
 
             // Optional Named KV Store for Delta price-drop & restock monitoring
             const monitorKey = String(monitorName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -245,7 +254,7 @@ try {
                         return;
                     }
 
-                    const statusCode = response?.statusCode ?? 0;
+                    const statusCode = response?.status ?? response?.statusCode ?? 0;
                     const rawHtml = typeof body === 'string' ? body : body ? body.toString('utf8') : '';
 
                     // NEVER retry 404 / 410 through residential proxies
@@ -314,11 +323,8 @@ try {
                     }
 
                     // Strict Crawlee v4 PPE rule: NEVER call Actor.pushData(item, eventName)
-                    // 1) Push item first, 2) Call Actor.charge separately, 3) Stop if limit reached.
+                    // Charge separately first (setting item.charged accurately), then pushData, and abort if limit reached.
                     item.charged = false;
-                    await Actor.pushData(item);
-                    stats.pushed += 1;
-
                     if ((item.status === 'verified' || item.status === 'partial') && typeof Actor.charge === 'function') {
                         try {
                             const chargeResult = await Actor.charge({
@@ -326,15 +332,22 @@ try {
                                 count: 1,
                                 idempotencyKey: `${runId}:${item.canonical_url}`,
                             });
+                            item.charged = true;
                             stats.charged += 1;
                             if (chargeResult?.eventChargeLimitReached) {
                                 stats.limitReached = true;
                                 log.info('User event charge limit reached. Stopping crawler cleanly.');
-                                await activeCrawler.autoscaledPool?.abort();
                             }
                         } catch {
                             // Local run or PPE inactive
                         }
+                    }
+
+                    await Actor.pushData(item);
+                    stats.pushed += 1;
+
+                    if (stats.limitReached) {
+                        await activeCrawler.autoscaledPool?.abort();
                     }
 
                     if (requestDelayMs > 0) {
@@ -373,6 +386,9 @@ try {
             log.info(`Finished v2.0.0. Pushed: ${stats.pushed}, Charged: ${stats.charged}, Failed: ${stats.failed}.`);
         }
     }
+} catch (err) {
+    log.exception(err, 'Fatal Actor runtime error');
+    await Actor.fail(err?.message || 'Fatal Actor runtime error');
 } finally {
     await Actor.exit();
 }

@@ -15,21 +15,28 @@ export async function fetchWithEscalation(url, options = {}) {
     const {
         timeoutMs = 15000,
         getProxyUrl = null,
-        httpClient = new ImpitHttpClient({ browser: 'chrome' }),
+        httpClient = new ImpitHttpClient(),
     } = options;
 
     const doRequest = async (proxyUrl) => {
-        const res = await httpClient.sendRequest({
-            url,
-            method: 'GET',
-            headers: DEFAULT_HEADERS,
-            timeout: { request: timeoutMs },
-            throwHttpErrors: false,
-            ...(proxyUrl ? { proxyUrl } : {}),
-        });
-        const statusCode = res.statusCode ?? 0;
-        const html = typeof res.body === 'string' ? res.body : String(res.body ?? '');
-        return { statusCode, html };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            const req = new Request(url, {
+                method: 'GET',
+                headers: DEFAULT_HEADERS,
+            });
+            const res = await httpClient.fetch(req, {
+                redirect: 'follow',
+                signal: controller.signal,
+                ...(proxyUrl ? { proxyUrl } : {}),
+            });
+            const statusCode = res.status ?? 0;
+            const html = await res.text();
+            return { statusCode, html };
+        } finally {
+            clearTimeout(timer);
+        }
     };
 
     try {
