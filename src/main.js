@@ -242,7 +242,6 @@ try {
 
             const crawler = new HttpCrawler({
                 httpClient,
-                useSessionPool: true,
                 maxConcurrency: 5,
                 maxRequestRetries: 1,
                 ignoreHttpErrorStatusCodes: [403, 404, 410, 429],
