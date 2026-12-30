@@ -1,0 +1,37 @@
+name: CI & Daily Server Health Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: node --check src/parser.js src/fetcher.js src/server.js src/main.js
+      - run: npm test
+
+  health-ping:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Standby /health endpoint (if APIFY_TOKEN configured)
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+        run: |
+          if [ -z "$APIFY_TOKEN" ]; then
+            echo "APIFY_TOKEN secret not set; skipping authenticated /health ping."
+            exit 0
+          fi
+          curl --fail --silent --show-error -H "Authorization: Bearer $APIFY_TOKEN" \
+            "https://elgeheni--salla-zid-store-scraper.apify.actor/health"

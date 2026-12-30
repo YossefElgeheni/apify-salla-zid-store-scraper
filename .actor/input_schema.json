@@ -70,6 +70,19 @@
       "editor": "textfield",
       "default": "SA"
     },
+    "enableStealthFallback": {
+      "title": "Enable Tier-3 Stealth Fallback (Optional)",
+      "type": "boolean",
+      "description": "If both Tier 1 ImpitHttpClient and Tier 2 Residential Proxy hit a Cloudflare JS challenge, call a separate browser Actor only for that blocked URL (keeps this Actor fast and lightweight).",
+      "default": false
+    },
+    "stealthActorId": {
+      "title": "Stealth Fallback Actor ID",
+      "type": "string",
+      "description": "Apify Actor ID used only when enableStealthFallback is true and a URL returns blocked_waf.",
+      "editor": "textfield",
+      "default": "apify/puppeteer-scraper"
+    },
     "defaultCurrency": {
       "title": "Fallback Currency",
       "type": "string",

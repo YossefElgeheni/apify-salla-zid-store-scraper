@@ -125,6 +125,8 @@ try {
             onlyChanges = false,
             useResidentialProxyOnBlock = true,
             proxyCountryCode = 'SA',
+            enableStealthFallback = false,
+            stealthActorId = 'apify/puppeteer-scraper',
             defaultCurrency = 'SAR',
             requestDelayMs = 300,
         } = input;
@@ -278,11 +280,40 @@ try {
                                 getProxyUrl: () => proxyConfig.newUrl(),
                             });
                             if (!escalated.ok) {
-                                stats.failed += 1;
-                                log.warning(`Tier-2 blocked (${escalated.status}, $0 billed): ${request.url}`);
-                                return;
+                                if (enableStealthFallback && escalated.status === 'blocked_waf' && stealthActorId) {
+                                    try {
+                                        const stealthRun = await Actor.call(stealthActorId, {
+                                            startUrls: [{ url: request.url }],
+                                            maxRequestsPerCrawl: 1,
+                                            pageFunction: 'async function pageFunction(context) { return { html: await context.page.content() }; }',
+                                        });
+                                        if (stealthRun?.defaultDatasetId) {
+                                            const ds = await Actor.openDataset(stealthRun.defaultDatasetId);
+                                            const { items: stealthItems } = await ds.getData({ limit: 1 });
+                                            if (stealthItems?.[0]?.html) {
+                                                html = String(stealthItems[0].html);
+                                            } else {
+                                                stats.failed += 1;
+                                                log.warning(`Tier-3 empty (${request.url}, $0 billed)`);
+                                                return;
+                                            }
+                                        } else {
+                                            stats.failed += 1;
+                                            return;
+                                        }
+                                    } catch (stealthErr) {
+                                        stats.failed += 1;
+                                        log.warning(`Tier-3 failed (${stealthErr.message}, $0 billed): ${request.url}`);
+                                        return;
+                                    }
+                                } else {
+                                    stats.failed += 1;
+                                    log.warning(`Tier-2 blocked (${escalated.status}, $0 billed): ${request.url}`);
+                                    return;
+                                }
+                            } else {
+                                html = escalated.html;
                             }
-                            html = escalated.html;
                         } else {
                             stats.failed += 1;
                             log.warning(`Blocked HTTP ${statusCode} ($0 billed): ${request.url}`);
