@@ -1,7 +1,7 @@
 {
   "actorOutputSchemaVersion": 1,
-  "title": "Salla & Zid Extracted Products",
-  "description": "Structured product catalog records extracted from public Salla, Zid, and Shopify MENA storefronts.",
+  "title": "Salla & Zid Extracted Products & Summary",
+  "description": "Structured product catalog records, BNPL/pixel telemetry, delta change signals, and a free RUN_SUMMARY report.",
   "properties": {
     "overview": {
       "type": "string",
@@ -12,6 +12,11 @@
       "type": "string",
       "title": "Full Dataset (JSON / CSV / Excel)",
       "template": "{{links.apiDefaultDatasetUrl}}/items"
+    },
+    "runSummary": {
+      "type": "string",
+      "title": "Run Summary Report (Free)",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/RUN_SUMMARY"
     }
   }
 }

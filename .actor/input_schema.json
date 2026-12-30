@@ -1,20 +1,35 @@
 {
-  "title": "Salla & Zid Store Scraper Input",
+  "title": "Salla & Zid Store Scraper Pro Input",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "storeUrls": {
-      "title": "Store URLs",
+      "title": "Store or Product URLs",
       "type": "array",
-      "description": "One or more public Salla (سلة), Zid (زد), or Shopify storefront URLs to extract products from (e.g. https://example-store.com).",
+      "description": "Public Salla (سلة), Zid (زد), or Shopify storefront or product URLs. Can be combined with or replaced by Input Dataset ID.",
       "editor": "stringList",
-      "prefill": ["https://example.com"]
+      "prefill": ["https://www.gymshark.com"]
+    },
+    "inputDatasetId": {
+      "title": "Input Dataset ID (Pipeline Mode)",
+      "type": "string",
+      "description": "Optional Apify Dataset ID to read target URLs from (e.g. chained from Google Maps Scraper or Store Finder).",
+      "editor": "resourcePicker",
+      "resourceType": "dataset",
+      "resourcePermissions": ["READ"]
+    },
+    "urlField": {
+      "title": "URL Field Name (for Input Dataset)",
+      "type": "string",
+      "description": "Field name containing the storefront or product URL in each Input Dataset item.",
+      "editor": "textfield",
+      "default": "url"
     },
     "maxProducts": {
       "title": "Max Products per Store",
       "type": "integer",
-      "description": "Maximum number of products to extract per store URL.",
-      "default": 100,
+      "description": "Maximum number of products to extract per store URL (free users are capped at 25 total items per run).",
+      "default": 50,
       "minimum": 1,
       "maximum": 5000
     },
@@ -24,21 +39,51 @@
       "description": "Keep products marked as out of stock in the output dataset.",
       "default": true
     },
+    "detectBnplAndPixels": {
+      "title": "Detect BNPL Gateways & Marketing Pixels",
+      "type": "boolean",
+      "description": "Scan storefront HTML for MENA BNPL/payment providers (Tabby, Tamara, Mada, STC Pay, Apple Pay, Paymob, Fawry) and ad pixels (Meta, TikTok, Snap, GTM, GA4, Klaviyo).",
+      "default": true
+    },
+    "monitorName": {
+      "title": "Delta Monitor Name (Optional)",
+      "type": "string",
+      "description": "Optional Named Key-Value Store identifier to persist price & stock snapshots across runs for detecting price_drop, price_increase, restocked, out_of_stock, and new items.",
+      "editor": "textfield"
+    },
+    "onlyChanges": {
+      "title": "Output & Bill Only Changes (Delta Mode)",
+      "type": "boolean",
+      "description": "When monitorName is set, only push and charge for new or changed products (unchanged items cost $0).",
+      "default": false
+    },
+    "useResidentialProxyOnBlock": {
+      "title": "Selective Residential Proxy on 403/429",
+      "type": "boolean",
+      "description": "Automatically retry once via Apify Residential Proxy ONLY if a request returns HTTP 403, 429, or a WAF challenge (never on 404 or DNS errors).",
+      "default": true
+    },
+    "proxyCountryCode": {
+      "title": "Proxy Country Code",
+      "type": "string",
+      "description": "Two-letter ISO country code for selective residential proxy fallback (e.g. SA, AE, EG).",
+      "editor": "textfield",
+      "default": "SA"
+    },
     "defaultCurrency": {
       "title": "Fallback Currency",
       "type": "string",
-      "description": "Fallback ISO currency code if the storefront page omits currency metadata.",
-      "default": "SAR",
-      "editor": "textfield"
+      "description": "Fallback ISO 4217 currency code if the product page omits currency metadata.",
+      "editor": "textfield",
+      "default": "SAR"
     },
     "requestDelayMs": {
       "title": "Request Delay (ms)",
       "type": "integer",
-      "description": "Polite delay between HTTP requests in milliseconds.",
-      "default": 400,
+      "description": "Polite per-request pacing delay in milliseconds.",
+      "default": 300,
       "minimum": 0,
       "maximum": 5000
     }
-  },
-  "required": ["storeUrls"]
+  }
 }

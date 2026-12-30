@@ -1,36 +1,198 @@
 {
   "actorSpecification": 1,
-  "fields": {},
+  "fields": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "Product URL",
+        "description": "Fetched storefront or product page URL.",
+        "examples": ["https://example-store.sa/p123456"]
+      },
+      "canonical_url": {
+        "type": "string",
+        "title": "Canonical URL",
+        "description": "Normalized product URL with tracking parameters, fragments, and trailing slashes stripped.",
+        "examples": ["https://example-store.sa/p123456"]
+      },
+      "store_domain": {
+        "type": "string",
+        "title": "Store Domain",
+        "description": "Hostname of the storefront.",
+        "examples": ["example-store.sa"]
+      },
+      "platform": {
+        "type": "string",
+        "title": "E-Commerce Platform",
+        "description": "Detected storefront platform: salla, zid, shopify, or unknown.",
+        "examples": ["salla"]
+      },
+      "title": {
+        "type": "string",
+        "title": "Product Title",
+        "description": "Extracted product title from JSON-LD, embedded storefront state, or OpenGraph.",
+        "examples": ["عطر العود الملكي 100 مل"]
+      },
+      "description_short": {
+        "type": ["string", "null"],
+        "title": "Short Description",
+        "description": "Plain-text product description truncated to 500 characters for token efficiency.",
+        "examples": ["عطر عود ملكي فاخر ثابت لمدة 24 ساعة."]
+      },
+      "price": {
+        "type": ["number", "null"],
+        "title": "Current Price",
+        "description": "Current active selling price in the product's currency.",
+        "examples": [199]
+      },
+      "regular_price": {
+        "type": ["number", "null"],
+        "title": "Regular Price",
+        "description": "Original pre-discount price when available.",
+        "examples": [249]
+      },
+      "sale_price": {
+        "type": ["number", "null"],
+        "title": "Sale Price",
+        "description": "Discounted price when lower than regular_price, otherwise null.",
+        "examples": [199]
+      },
+      "price_sar": {
+        "type": ["number", "null"],
+        "title": "Price (SAR)",
+        "description": "Flat current price populated when currency is SAR for direct Gulf filtering.",
+        "examples": [199]
+      },
+      "discount_pct": {
+        "type": ["number", "null"],
+        "title": "Discount %",
+        "description": "Calculated percentage discount from regular_price to current price (0-100).",
+        "examples": [20.08]
+      },
+      "currency": {
+        "type": "string",
+        "title": "Currency Code",
+        "description": "Three-letter ISO 4217 currency code.",
+        "examples": ["SAR"]
+      },
+      "in_stock": {
+        "type": "boolean",
+        "title": "In Stock",
+        "description": "Whether the product is currently available for purchase.",
+        "examples": [true]
+      },
+      "sku": {
+        "type": ["string", "null"],
+        "title": "SKU",
+        "description": "Merchant SKU or MPN identifier when present.",
+        "examples": ["SALLA-OUD-100"]
+      },
+      "variants": {
+        "type": "array",
+        "title": "Product Variants",
+        "description": "Up to 25 extracted product variants (Salla Twilight, Zid options, Shopify variants, or JSON-LD offers).",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "type": ["string", "null"] },
+            "price": { "type": ["number", "null"] },
+            "sku": { "type": ["string", "null"] },
+            "in_stock": { "type": "boolean" }
+          }
+        },
+        "examples": [[{"name": "100ml", "price": 199, "sku": "OUD-100", "in_stock": true}]]
+      },
+      "bnpl_gateways": {
+        "type": "array",
+        "title": "BNPL & Payment Gateways",
+        "description": "Detected MENA BNPL and payment providers (Tabby, Tamara, Mada, STC Pay, Apple Pay, Paymob, Fawry, Moyasar, HyperPay, MisPay, Madfu, Stripe).",
+        "items": { "type": "string" },
+        "examples": [["Tabby", "Tamara", "Mada", "Apple Pay"]]
+      },
+      "marketing_pixels": {
+        "type": "array",
+        "title": "Marketing Pixels",
+        "description": "Detected advertising and analytics trackers (Meta Pixel, TikTok Pixel, Snap Pixel, GTM, GA4, Klaviyo, Google Ads).",
+        "items": { "type": "string" },
+        "examples": [["Meta Pixel", "TikTok Pixel", "GTM"]]
+      },
+      "change_type": {
+        "type": "string",
+        "title": "Delta Change Type",
+        "description": "Change status relative to prior Named KV Store snapshot: snapshot, new, price_drop, price_increase, restocked, out_of_stock, or unchanged.",
+        "examples": ["price_drop"]
+      },
+      "previous_price": {
+        "type": ["number", "null"],
+        "title": "Previous Price",
+        "description": "Previous price recorded in the Named KV Store snapshot when monitorName is used.",
+        "examples": [249]
+      },
+      "confidence_score": {
+        "type": "number",
+        "title": "Confidence Score",
+        "description": "Extraction completeness confidence score from 0.0 to 1.0.",
+        "examples": [0.95]
+      },
+      "status": {
+        "type": "string",
+        "title": "Record Status",
+        "description": "Fail-closed status: verified, partial, not_found, blocked_waf, rate_limited, site_changed, or invalid_input.",
+        "examples": ["verified"]
+      },
+      "charged": {
+        "type": "boolean",
+        "title": "Charged",
+        "description": "Whether this item triggered a Pay-Per-Event billing charge (false on errors and unchanged delta records).",
+        "examples": [true]
+      },
+      "image_url": {
+        "type": ["string", "null"],
+        "title": "Primary Image URL",
+        "description": "Main product image URL.",
+        "examples": ["https://cdn.salla.sa/images/oud-royal.webp"]
+      },
+      "scraped_at": {
+        "type": "string",
+        "title": "Scraped At (UTC)",
+        "description": "ISO 8601 UTC timestamp when the record was extracted.",
+        "examples": ["2026-12-30T14:30:00.000Z"]
+      }
+    }
+  },
   "views": {
     "overview": {
       "title": "Products Overview",
       "transformation": {
         "fields": [
           "title",
-          "price",
-          "salePrice",
-          "currency",
-          "sku",
-          "inStock",
           "platform",
-          "url",
-          "imageUrl",
-          "scrapedAt"
+          "price",
+          "regular_price",
+          "discount_pct",
+          "currency",
+          "in_stock",
+          "bnpl_gateways",
+          "change_type",
+          "status",
+          "url"
         ]
       },
       "display": {
         "component": "table",
         "properties": {
           "title": { "label": "Product Title", "format": "text" },
-          "price": { "label": "Price", "format": "number" },
-          "salePrice": { "label": "Sale Price", "format": "number" },
-          "currency": { "label": "Currency", "format": "text" },
-          "sku": { "label": "SKU", "format": "text" },
-          "inStock": { "label": "In Stock", "format": "boolean" },
           "platform": { "label": "Platform", "format": "text" },
-          "url": { "label": "Product URL", "format": "link" },
-          "imageUrl": { "label": "Image", "format": "image" },
-          "scrapedAt": { "label": "Scraped At", "format": "date" }
+          "price": { "label": "Price", "format": "number" },
+          "regular_price": { "label": "Regular Price", "format": "number" },
+          "discount_pct": { "label": "Discount %", "format": "number" },
+          "currency": { "label": "Currency", "format": "text" },
+          "in_stock": { "label": "In Stock", "format": "boolean" },
+          "bnpl_gateways": { "label": "BNPL / Payments", "format": "array" },
+          "change_type": { "label": "Change", "format": "text" },
+          "status": { "label": "Status", "format": "text" },
+          "url": { "label": "URL", "format": "link" }
         }
       }
     }

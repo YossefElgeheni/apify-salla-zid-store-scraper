@@ -1,17 +1,23 @@
 {
   "actorSpecification": 1,
   "name": "salla-zid-store-scraper",
-  "title": "Salla & Zid Store Product & Price Extractor (MENA E-Commerce)",
-  "description": "Lightweight HTTP-only extractor for Salla (سلة), Zid (زد), and Shopify MENA storefronts. Extracts structured product titles, prices, sale prices, currency, SKU, stock status, categories, and image URLs via JSON-LD, OpenGraph, and sitemap discovery. Pay-Per-Event ready for AI agents (MCP) and competitor price monitoring.",
-  "version": "1.0",
+  "title": "Salla & Zid Store Scraper Pro (MENA E-Commerce & MCP)",
+  "description": "Dual-mode Batch & Multi-Tenant MCP Server Actor for Salla (سلة), Zid (زد), and Shopify MENA storefronts. Extracts flat decision-ready prices, discounts, variants, stock, BNPL gateways (Tabby, Tamara, Mada, Apple Pay, Paymob, Fawry), marketing pixels, and delta price-drop changes using Crawlee v4 + ImpitHttpClient. Pay-Per-Event ready.",
+  "version": "2.0",
   "meta": {
-    "templateId": "js-empty"
+    "templateId": "js-crawlee-http"
   },
+  "usesStandbyMode": true,
+  "webServerSchema": "./web_server_schema.json",
+  "webServerMcpPath": "/mcp",
   "input": "./input_schema.json",
   "output": "./output_schema.json",
   "storages": {
-    "dataset": "./dataset_schema.json"
+    "dataset": "./dataset_schema.json",
+    "keyValueStore": "./key_value_store_schema.json"
   },
+  "minMemoryMbytes": 512,
+  "maxMemoryMbytes": 2048,
   "dockerfile": "../Dockerfile",
   "readme": "../README.md"
 }

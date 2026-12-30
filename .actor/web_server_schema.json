@@ -1,0 +1,84 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Salla & Zid Store Scraper Pro API & MCP Server",
+    "version": "2.0.0",
+    "description": "Multi-tenant live HTTP & Streamable HTTP MCP endpoint for instant Salla, Zid, and Shopify product pricing, variants, BNPL gateways, and marketing pixel checks."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health Check",
+        "description": "Returns HTTP 200 OK when the Server Actor is ready to serve requests.",
+        "responses": {
+          "200": {
+            "description": "Service is healthy"
+          }
+        }
+      }
+    },
+    "/v1/product": {
+      "post": {
+        "summary": "Live Single Product Check",
+        "description": "Fetches and parses a single product URL into flat JSON with price, discount, variants, BNPL gateways, and marketing pixels. Charges one live-product-check event only on verified/partial extraction.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                  "url": { "type": "string", "example": "https://example-store.sa/p123456" },
+                  "defaultCurrency": { "type": "string", "default": "SAR" },
+                  "detectBnplAndPixels": { "type": "boolean", "default": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Extracted product record or fail-closed status object"
+          }
+        }
+      }
+    },
+    "/v1/audit": {
+      "post": {
+        "summary": "Store BNPL & Marketing Pixel Audit",
+        "description": "Audits a storefront URL for platform (Salla/Zid/Shopify), MENA BNPL/payment providers, and ad pixels. Charges one live-product-check event only on success.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                  "url": { "type": "string", "example": "https://example-store.sa" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Storefront BNPL and pixel audit JSON"
+          }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "summary": "Streamable HTTP MCP Endpoint (JSON-RPC 2.0)",
+        "description": "Supports MCP initialize, notifications/initialized, tools/list, and tools/call for check_live_product and audit_store_bnpl.",
+        "responses": {
+          "200": {
+            "description": "JSON-RPC 2.0 response"
+          }
+        }
+      }
+    }
+  }
+}

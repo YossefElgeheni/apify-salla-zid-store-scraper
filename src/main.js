@@ -1,47 +1,37 @@
+import crypto from 'node:crypto';
 import { Actor, log } from 'apify';
+import { HttpCrawler } from 'crawlee';
+import { ImpitHttpClient } from '@crawlee/impit-client';
 import {
+    canonicalizeUrl,
+    computeDeltaChange,
     extractProductFromHtml,
     extractSitemapUrls,
     filterProductUrls,
+    isWafChallengeHtml,
 } from './parser.js';
+import { fetchWithEscalation } from './fetcher.js';
+import { startStandbyServer } from './server.js';
 
-const USER_AGENT =
-    'Mozilla/5.0 (compatible; ElgeheniCatalogExtractor/1.0; +https://apify.com)';
+const BATCH_EVENT_NAME = 'product-scraped';
+const FREE_TIER_CAP = 25;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function fetchText(url, timeoutMs = 15000) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+function isValidHttpUrl(raw) {
     try {
-        const res = await fetch(url, {
-            headers: {
-                'User-Agent': USER_AGENT,
-                Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                'Accept-Language': 'ar,en-US;q=0.9,en;q=0.8',
-            },
-            redirect: 'follow',
-            signal: controller.signal,
-        });
-        if (!res.ok) {
-            log.warning(`HTTP ${res.status} for ${url}`);
-            return null;
-        }
-        return await res.text();
-    } catch (err) {
-        log.warning(`Request failed for ${url}: ${err.message}`);
-        return null;
-    } finally {
-        clearTimeout(timer);
+        const u = new URL(String(raw || '').trim());
+        return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+        return false;
     }
 }
 
-async function discoverProductUrls(storeUrl, maxProducts) {
+async function discoverProductUrls(storeUrl, maxProducts, getProxyUrl, httpClient) {
     let origin;
     try {
         origin = new URL(storeUrl).origin;
     } catch {
-        log.warning(`Invalid URL skipped: ${storeUrl}`);
         return [];
     }
 
@@ -54,19 +44,19 @@ async function discoverProductUrls(storeUrl, maxProducts) {
     const discovered = [];
 
     for (const sitemapUrl of sitemapCandidates) {
-        const xml = await fetchText(sitemapUrl);
-        if (!xml) continue;
+        const res = await fetchWithEscalation(sitemapUrl, { getProxyUrl, httpClient, timeoutMs: 12000 });
+        if (!res.ok || !res.html) continue;
 
-        const locs = extractSitemapUrls(xml);
+        const locs = extractSitemapUrls(res.html);
         const nestedSitemaps = locs.filter((u) => u.endsWith('.xml') && /product/i.test(u)).slice(0, 5);
 
         discovered.push(...filterProductUrls(locs, origin));
 
         for (const nested of nestedSitemaps) {
             if (discovered.length >= maxProducts * 2) break;
-            const nestedXml = await fetchText(nested);
-            if (nestedXml) {
-                discovered.push(...filterProductUrls(extractSitemapUrls(nestedXml), origin));
+            const nestedRes = await fetchWithEscalation(nested, { getProxyUrl, httpClient, timeoutMs: 12000 });
+            if (nestedRes.ok && nestedRes.html) {
+                discovered.push(...filterProductUrls(extractSitemapUrls(nestedRes.html), origin));
             }
         }
 
@@ -83,54 +73,306 @@ async function discoverProductUrls(storeUrl, maxProducts) {
 await Actor.init();
 
 try {
-    const input = (await Actor.getInput()) ?? {};
-    const {
-        storeUrls = [],
-        maxProducts = 100,
-        includeOutOfStock = true,
-        defaultCurrency = 'SAR',
-        requestDelayMs = 400,
-    } = input;
+    const metaOrigin = Actor.config.get('metaOrigin');
 
-    if (!Array.isArray(storeUrls) || storeUrls.length === 0) {
-        throw new Error('Input "storeUrls" must be a non-empty array of storefront URLs.');
-    }
+    // === MODE 1: Multi-Tenant Server Actor + Streamable HTTP /mcp ===
+    if (metaOrigin === 'STANDBY') {
+        const port = Actor.config.get('containerPort') || Number(process.env.ACTOR_WEB_SERVER_PORT) || 4321;
+        const httpClient = new ImpitHttpClient({ browser: 'chrome' });
+        let proxyConfig = null;
+        try {
+            proxyConfig = await Actor.createProxyConfiguration({
+                groups: ['RESIDENTIAL'],
+                countryCode: 'SA',
+            });
+        } catch {
+            proxyConfig = null;
+        }
 
-    let totalSaved = 0;
+        await startStandbyServer({
+            port,
+            log,
+            fetchPage: (url) =>
+                fetchWithEscalation(url, {
+                    httpClient,
+                    getProxyUrl: proxyConfig ? () => proxyConfig.newUrl() : null,
+                }),
+            charge: ({ eventName, count, requestId, idempotencyKey }) =>
+                Actor.charge({ eventName, count, requestId, idempotencyKey }),
+        });
+    } else {
+        // === MODE 2: Batch Mode (Crawlee v4 + ImpitHttpClient) ===
+        const startedAt = new Date().toISOString();
+        const runId = Actor.getEnv().actorRunId || crypto.randomUUID();
+        const input = (await Actor.getInput()) ?? {};
+        const {
+            storeUrls = [],
+            inputDatasetId = '',
+            urlField = 'url',
+            maxProducts = 50,
+            includeOutOfStock = true,
+            detectBnplAndPixels = true,
+            monitorName = '',
+            onlyChanges = false,
+            useResidentialProxyOnBlock = true,
+            proxyCountryCode = 'SA',
+            defaultCurrency = 'SAR',
+            requestDelayMs = 300,
+        } = input;
 
-    for (const rawUrl of storeUrls) {
-        const storeUrl = String(rawUrl || '').trim();
-        if (!storeUrl) continue;
+        const targetUrls = [];
+        if (Array.isArray(storeUrls)) {
+            for (const raw of storeUrls) {
+                const trimmed = String(raw || '').trim();
+                if (isValidHttpUrl(trimmed)) targetUrls.push(trimmed);
+            }
+        }
 
-        log.info(`Discovering products from ${storeUrl} (limit: ${maxProducts})...`);
-        const productUrls = await discoverProductUrls(storeUrl, maxProducts);
-        log.info(`Found ${productUrls.length} candidate URLs for ${storeUrl}`);
+        if (inputDatasetId && String(inputDatasetId).trim()) {
+            const sourceDs = await Actor.openDataset(String(inputDatasetId).trim());
+            const { items } = await sourceDs.getData({ limit: 5000 });
+            for (const row of items) {
+                const candidate = String(row?.[urlField] || '').trim();
+                if (isValidHttpUrl(candidate)) targetUrls.push(candidate);
+            }
+        }
 
-        for (const productUrl of productUrls) {
-            const html = await fetchText(productUrl);
-            if (!html) continue;
+        const uniqueInputUrls = [...new Set(targetUrls)];
 
-            const item = extractProductFromHtml(html, productUrl, defaultCurrency);
-            if (!item) continue;
-            if (!includeOutOfStock && !item.inStock) continue;
+        if (uniqueInputUrls.length === 0) {
+            await Actor.pushData({
+                url: '',
+                canonical_url: '',
+                store_domain: '',
+                platform: 'unknown',
+                title: 'Invalid Input',
+                description_short: 'Provide at least one valid URL in storeUrls or inputDatasetId.',
+                price: null,
+                regular_price: null,
+                sale_price: null,
+                price_sar: null,
+                discount_pct: 0,
+                currency: defaultCurrency,
+                in_stock: false,
+                sku: null,
+                variants: [],
+                bnpl_gateways: [],
+                marketing_pixels: [],
+                change_type: 'snapshot',
+                previous_price: null,
+                confidence_score: 0,
+                status: 'invalid_input',
+                charged: false,
+                image_url: null,
+                scraped_at: new Date().toISOString(),
+            });
+            await Actor.setValue('RUN_SUMMARY', {
+                version: '2.0.0',
+                startedAt,
+                finishedAt: new Date().toISOString(),
+                status: 'invalid_input',
+                urlsProvided: 0,
+                pushed: 1,
+                charged: 0,
+                failed: 0,
+                unchangedSkipped: 0,
+            });
+            log.warning('No valid URLs provided. Saved fail-closed diagnostic record and RUN_SUMMARY.');
+        } else {
+            const isAtHome = process.env.APIFY_IS_AT_HOME === '1';
+            const isPaying = process.env.APIFY_USER_IS_PAYING === 'true';
+            const effectiveLimit = isAtHome && !isPaying ? FREE_TIER_CAP : Number.MAX_SAFE_INTEGER;
 
-            await Actor.pushData(item);
-            if (typeof Actor.charge === 'function') {
+            let proxyConfig = null;
+            if (useResidentialProxyOnBlock) {
                 try {
-                    await Actor.charge({ eventName: 'product-scraped', count: 1 });
+                    proxyConfig = await Actor.createProxyConfiguration({
+                        groups: ['RESIDENTIAL'],
+                        countryCode: String(proxyCountryCode || 'SA').toUpperCase(),
+                    });
                 } catch {
-                    // Pay-Per-Event charging is only active when configured on Apify Store
+                    proxyConfig = null;
                 }
             }
 
-            totalSaved += 1;
-            if (requestDelayMs > 0) {
-                await sleep(requestDelayMs);
+            const httpClient = new ImpitHttpClient({ browser: 'chrome' });
+
+            // Optional Named KV Store for Delta price-drop & restock monitoring
+            const monitorKey = String(monitorName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');
+            let monitorStore = null;
+            let prevSnapshot = {};
+            const nextSnapshot = {};
+            if (monitorKey) {
+                monitorStore = await Actor.openKeyValueStore(`salla-zid-monitor-${monitorKey}`);
+                prevSnapshot = (await monitorStore.getValue('SNAPSHOT')) || {};
             }
+
+            const candidateUrls = [];
+            for (const storeUrl of uniqueInputUrls) {
+                log.info(`Discovering products from ${storeUrl} (limit: ${maxProducts})...`);
+                const discovered = await discoverProductUrls(
+                    storeUrl,
+                    Math.min(maxProducts, effectiveLimit),
+                    proxyConfig ? () => proxyConfig.newUrl() : null,
+                    httpClient
+                );
+                candidateUrls.push(...discovered);
+            }
+
+            const queueUrls = [...new Set(candidateUrls)].slice(0, effectiveLimit);
+            log.info(`Queued ${queueUrls.length} unique URLs (free-tier cap active: ${isAtHome && !isPaying}).`);
+
+            const stats = {
+                pushed: 0,
+                charged: 0,
+                failed: 0,
+                unchangedSkipped: 0,
+                tier2Escalations: 0,
+                limitReached: false,
+            };
+
+            const crawler = new HttpCrawler({
+                httpClient,
+                useSessionPool: true,
+                maxConcurrency: 5,
+                maxRequestRetries: 1,
+                ignoreHttpErrorStatusCodes: [403, 404, 410, 429],
+                retryOnBlocked: false,
+                requestHandlerTimeoutSecs: 30,
+                async requestHandler({ request, body, response, session, crawler: activeCrawler }) {
+                    if (stats.limitReached || stats.pushed >= effectiveLimit) {
+                        await activeCrawler.autoscaledPool?.abort();
+                        return;
+                    }
+
+                    const statusCode = response?.statusCode ?? 0;
+                    const rawHtml = typeof body === 'string' ? body : body ? body.toString('utf8') : '';
+
+                    // NEVER retry 404 / 410 through residential proxies
+                    if (statusCode === 404 || statusCode === 410) {
+                        stats.failed += 1;
+                        log.warning(`HTTP ${statusCode} (not found, $0 billed): ${request.url}`);
+                        return;
+                    }
+
+                    let html = rawHtml;
+                    const blocked =
+                        statusCode === 403 ||
+                        statusCode === 429 ||
+                        (statusCode >= 200 && statusCode < 300 && isWafChallengeHtml(html));
+
+                    if (blocked) {
+                        session?.retire();
+                        if (proxyConfig && !request.userData?.escalated) {
+                            stats.tier2Escalations += 1;
+                            const escalated = await fetchWithEscalation(request.url, {
+                                httpClient,
+                                getProxyUrl: () => proxyConfig.newUrl(),
+                            });
+                            if (!escalated.ok) {
+                                stats.failed += 1;
+                                log.warning(`Tier-2 blocked (${escalated.status}, $0 billed): ${request.url}`);
+                                return;
+                            }
+                            html = escalated.html;
+                        } else {
+                            stats.failed += 1;
+                            log.warning(`Blocked HTTP ${statusCode} ($0 billed): ${request.url}`);
+                            return;
+                        }
+                    }
+
+                    const item = extractProductFromHtml(html, request.url, {
+                        defaultCurrency,
+                        detectBnplAndPixels,
+                    });
+
+                    if (!item) {
+                        stats.failed += 1;
+                        log.warning(`No product metadata found ($0 billed): ${request.url}`);
+                        return;
+                    }
+
+                    if (!includeOutOfStock && !item.in_stock) {
+                        return;
+                    }
+
+                    const canonical = canonicalizeUrl(request.url);
+                    if (monitorStore) {
+                        const delta = computeDeltaChange(prevSnapshot[canonical], item);
+                        item.change_type = delta.change_type;
+                        item.previous_price = delta.previous_price;
+                        nextSnapshot[canonical] = {
+                            price: item.price,
+                            in_stock: item.in_stock,
+                            scraped_at: item.scraped_at,
+                        };
+                        if (onlyChanges && delta.change_type === 'unchanged') {
+                            stats.unchangedSkipped += 1;
+                            return;
+                        }
+                    }
+
+                    // Strict Crawlee v4 PPE rule: NEVER call Actor.pushData(item, eventName)
+                    // 1) Push item first, 2) Call Actor.charge separately, 3) Stop if limit reached.
+                    item.charged = false;
+                    await Actor.pushData(item);
+                    stats.pushed += 1;
+
+                    if ((item.status === 'verified' || item.status === 'partial') && typeof Actor.charge === 'function') {
+                        try {
+                            const chargeResult = await Actor.charge({
+                                eventName: BATCH_EVENT_NAME,
+                                count: 1,
+                                idempotencyKey: `${runId}:${item.canonical_url}`,
+                            });
+                            stats.charged += 1;
+                            if (chargeResult?.eventChargeLimitReached) {
+                                stats.limitReached = true;
+                                log.info('User event charge limit reached. Stopping crawler cleanly.');
+                                await activeCrawler.autoscaledPool?.abort();
+                            }
+                        } catch {
+                            // Local run or PPE inactive
+                        }
+                    }
+
+                    if (requestDelayMs > 0) {
+                        await sleep(requestDelayMs);
+                    }
+                },
+                failedRequestHandler({ request, error }) {
+                    stats.failed += 1;
+                    log.warning(`Request failed ($0 billed) ${request.url}: ${error?.message || 'unknown error'}`);
+                },
+            });
+
+            await crawler.run(queueUrls.map((url) => ({ url })));
+
+            if (monitorStore && Object.keys(nextSnapshot).length > 0) {
+                await monitorStore.setValue('SNAPSHOT', { ...prevSnapshot, ...nextSnapshot });
+            }
+
+            const summary = {
+                version: '2.0.0',
+                startedAt,
+                finishedAt: new Date().toISOString(),
+                status: stats.pushed > 0 ? 'completed' : 'no_products_found',
+                urlsProvided: uniqueInputUrls.length,
+                urlsQueued: queueUrls.length,
+                freeTierCapApplied: isAtHome && !isPaying && candidateUrls.length > FREE_TIER_CAP,
+                pushed: stats.pushed,
+                charged: stats.charged,
+                failed: stats.failed,
+                unchangedSkipped: stats.unchangedSkipped,
+                tier2Escalations: stats.tier2Escalations,
+                monitorName: monitorKey || null,
+            };
+
+            await Actor.setValue('RUN_SUMMARY', summary);
+            log.info(`Finished v2.0.0. Pushed: ${stats.pushed}, Charged: ${stats.charged}, Failed: ${stats.failed}.`);
         }
     }
-
-    log.info(`Finished. Total products extracted: ${totalSaved}`);
 } finally {
     await Actor.exit();
 }

@@ -1,0 +1,12 @@
+{
+  "actorKeyValueStoreSchemaVersion": 1,
+  "title": "Run Summary & Metadata",
+  "collections": {
+    "runSummary": {
+      "title": "Run Summary",
+      "description": "Free fail-closed summary of extracted, changed, failed, and charged counts for the run.",
+      "key": "RUN_SUMMARY",
+      "contentTypes": ["application/json"]
+    }
+  }
+}

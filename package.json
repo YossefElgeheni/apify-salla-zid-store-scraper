@@ -1,7 +1,7 @@
 {
   "name": "salla-zid-store-scraper",
-  "version": "1.0.0",
-  "description": "Lightweight HTTP-only Salla, Zid & Shopify MENA product and price extractor (Pay-Per-Event ready).",
+  "version": "2.0.0",
+  "description": "Dual-mode (Batch + Multi-Tenant MCP Server Actor) Salla, Zid & Shopify MENA product, price, delta monitor, BNPL & pixel extractor built on Apify SDK v4, Crawlee v4, and ImpitHttpClient.",
   "type": "module",
   "main": "src/main.js",
   "scripts": {
@@ -9,6 +9,13 @@
     "test": "node test/test_parser.js"
   },
   "dependencies": {
-    "apify": "^3.2.6"
+    "@crawlee/impit-client": "^4.0.2",
+    "apify": "^4.0.0",
+    "crawlee": "^4.0.2"
+  },
+  "overrides": {
+    "@crawlee/core": "$crawlee",
+    "@crawlee/types": "$crawlee",
+    "@crawlee/utils": "$crawlee"
   }
 }
