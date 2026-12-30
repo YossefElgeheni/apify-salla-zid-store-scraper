@@ -151,7 +151,7 @@ assert.deepEqual(filterProductUrls(extractSitemapUrls(mockSitemapXml), 'https://
 const datasetSchemaPath = path.join(rootDir, '.actor', 'dataset_schema.json');
 const datasetSchemaRaw = fs.readFileSync(datasetSchemaPath, 'utf8');
 const datasetSchema = JSON.parse(datasetSchemaRaw);
-assert.equal(datasetSchema.fields.$schema, 'https://json-schema.org/draft/2020-12/schema');
+assert.equal(datasetSchema.fields.type, 'object');
 assert.ok(Buffer.byteLength(datasetSchemaRaw, 'utf8') < 64000, 'dataset_schema.json must stay < 64 KB');
 for (const key of ['price', 'price_sar', 'discount_pct', 'bnpl_gateways', 'marketing_pixels', 'change_type', 'status', 'charged']) {
     assert.ok(datasetSchema.fields.properties[key], `Missing field ${key} in dataset_schema.json`);
