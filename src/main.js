@@ -6,6 +6,7 @@ import {
     canonicalizeUrl,
     computeDeltaChange,
     extractProductFromHtml,
+    extractProductLinksFromHtml,
     extractSitemapUrls,
     filterProductUrls,
     isWafChallengeHtml,
@@ -48,19 +49,30 @@ async function discoverProductUrls(storeUrl, maxProducts, getProxyUrl, httpClien
         if (!res.ok || !res.html) continue;
 
         const locs = extractSitemapUrls(res.html);
-        const nestedSitemaps = locs.filter((u) => u.endsWith('.xml') && /product/i.test(u)).slice(0, 5);
+        const nestedSitemaps = locs
+            .filter((u) => u.endsWith('.xml') && /product|sitemap-\d+|\/ar\/sitemap|\/en\/sitemap/i.test(u))
+            .slice(0, 5);
 
-        discovered.push(...filterProductUrls(locs, origin));
+        discovered.push(...filterProductUrls(locs, ''));
 
         for (const nested of nestedSitemaps) {
             if (discovered.length >= maxProducts * 2) break;
             const nestedRes = await fetchWithEscalation(nested, { getProxyUrl, httpClient, timeoutMs: 12000 });
             if (nestedRes.ok && nestedRes.html) {
-                discovered.push(...filterProductUrls(extractSitemapUrls(nestedRes.html), origin));
+                const nestedOrigin = (() => { try { return new URL(nested).origin; } catch { return ''; } })();
+                discovered.push(...filterProductUrls(extractSitemapUrls(nestedRes.html), nestedOrigin));
             }
         }
 
         if (discovered.length > 0) break;
+    }
+
+    // Fallback: discover real product links directly from storefront homepage HTML
+    if (discovered.length === 0) {
+        const homeRes = await fetchWithEscalation(storeUrl, { getProxyUrl, httpClient, timeoutMs: 12000 });
+        if (homeRes.ok && homeRes.html) {
+            discovered.push(...extractProductLinksFromHtml(homeRes.html, origin));
+        }
     }
 
     if (discovered.length === 0) {
@@ -82,7 +94,7 @@ try {
             Actor.configuration?.containerPort ||
             Number(process.env.ACTOR_WEB_SERVER_PORT || process.env.APIFY_CONTAINER_PORT) ||
             4321;
-        const httpClient = new ImpitHttpClient();
+        const httpClient = new ImpitHttpClient({ browser: 'chrome' });
         let proxyConfig = null;
         try {
             proxyConfig = await Actor.createProxyConfiguration({
@@ -206,7 +218,7 @@ try {
                 }
             }
 
-            const httpClient = new ImpitHttpClient();
+            const httpClient = new ImpitHttpClient({ browser: 'chrome' });
 
             // Optional Named KV Store for Delta price-drop & restock monitoring
             const monitorKey = String(monitorName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');

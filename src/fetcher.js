@@ -15,7 +15,7 @@ export async function fetchWithEscalation(url, options = {}) {
     const {
         timeoutMs = 15000,
         getProxyUrl = null,
-        httpClient = new ImpitHttpClient(),
+        httpClient = new ImpitHttpClient({ browser: 'chrome' }),
     } = options;
 
     const doRequest = async (proxyUrl) => {

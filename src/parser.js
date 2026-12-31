@@ -114,11 +114,17 @@ export function detectMarketingPixels(html = '') {
 }
 
 export function isWafChallengeHtml(html = '') {
-    const sample = String(html).slice(0, 8000);
-    return (
-        /cf-browser-verification|__cf_chl_opt|challenge-platform/i.test(sample) ||
-        /<title>[^<]*(?:just a moment|attention required|access denied|ddos-guard)/i.test(sample)
-    );
+    const str = String(html);
+    const sample = str.slice(0, 8000);
+    if (/<title>[^<]*(?:just a moment|attention required|access denied|ddos-guard)/i.test(sample)) {
+        return true;
+    }
+    // Cloudflare injects passive /cdn-cgi/challenge-platform scripts into legitimate 200 OK Salla/Zid pages.
+    // Only treat marker-only matches as a WAF challenge on small pages (< 30 KB) with no product/storefront HTML.
+    if (str.length < 30000 && /cf-browser-verification|__cf_chl_opt|challenge-platform/i.test(sample)) {
+        return !/application\/ld\+json|og:title|cdn\.salla\.sa|cdn\.zid\.sa/i.test(str);
+    }
+    return false;
 }
 
 export function decodeHtmlEntities(str = '') {
@@ -147,7 +153,12 @@ export function stripHtml(str = '', maxLen = 500) {
 export function parseNumber(value) {
     if (value === null || value === undefined || value === '') return null;
     if (typeof value === 'number' && Number.isFinite(value)) return value;
-    const cleaned = String(value).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+    const normalized = String(value)
+        .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+        .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+        .replace(/,/g, '')
+        .replace(/٫/g, '.');
+    const cleaned = normalized.match(/-?\d+(?:\.\d+)?/);
     return cleaned ? Number(cleaned[0]) : null;
 }
 
@@ -328,6 +339,7 @@ export function filterProductUrls(urls = [], storeOrigin = '') {
         /\/cart/i,
         /\/checkout/i,
         /\/collections?\/?$/i,
+        /\/c\d+(?:\/|$|\?)/i,
         /\.(?:jpg|jpeg|png|webp|svg|css|js|xml)$/i,
     ];
 
@@ -336,6 +348,21 @@ export function filterProductUrls(urls = [], storeOrigin = '') {
         if (skipPatterns.some((re) => re.test(u))) return false;
         return productPatterns.some((re) => re.test(u));
     });
+}
+
+export function extractProductLinksFromHtml(html = '', storeOrigin = '') {
+    const hrefs = [];
+    const re = /href=["']([^"']+)["']/gi;
+    let m;
+    while ((m = re.exec(String(html))) !== null) {
+        try {
+            const resolved = new URL(decodeHtmlEntities(m[1]), storeOrigin || undefined).href;
+            hrefs.push(resolved);
+        } catch {
+            // Skip malformed hrefs
+        }
+    }
+    return filterProductUrls(hrefs, storeOrigin);
 }
 
 export function extractProductFromHtml(html = '', url = '', options = {}) {

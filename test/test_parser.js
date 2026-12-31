@@ -10,9 +10,12 @@ import {
     detectMarketingPixels,
     detectPlatform,
     extractProductFromHtml,
+    extractProductLinksFromHtml,
     extractSitemapUrls,
     extractStoreAuditFromHtml,
     filterProductUrls,
+    isWafChallengeHtml,
+    parseNumber,
 } from '../src/parser.js';
 import { createRequestHandler } from '../src/server.js';
 
@@ -146,6 +149,16 @@ assert.deepEqual(filterProductUrls(extractSitemapUrls(mockSitemapXml), 'https://
     'https://demo-store.sa/p123456',
     'https://demo-store.sa/products/royal-oud',
 ]);
+
+// 6b. Real-world Salla/Zid guards: Arabic-Indic prices, passive CF script, HTML product link fallback
+assert.equal(parseNumber('٢٤٩.٥٠ ر.س'), 249.5);
+assert.equal(parseNumber('١,٢٥٠'), 1250);
+assert.equal(isWafChallengeHtml('<html><head><title>Just a moment...</title></head><body>cf-browser-verification</body></html>'), true);
+assert.equal(isWafChallengeHtml(`<html><head><script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script><script src="https://cdn.salla.sa/app.js"></script></head><body>${'x'.repeat(35000)}</body></html>`), false);
+assert.deepEqual(
+    extractProductLinksFromHtml('<a href="/ar/-/p2021261098">P1</a><a href="/blog/news">B</a><a href="/p999">P2</a>', 'https://matchperfumes.com'),
+    ['https://matchperfumes.com/ar/-/p2021261098', 'https://matchperfumes.com/p999']
+);
 
 // 7. dataset_schema.json Draft 2020-12 & < 64 KB check
 const datasetSchemaPath = path.join(rootDir, '.actor', 'dataset_schema.json');
